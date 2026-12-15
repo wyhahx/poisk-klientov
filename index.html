@@ -21,6 +21,7 @@
   --glass2:rgba(255,255,255,.07);
   --lime:#B6F35A;
   --chat:#4C8FE0;
+  --sent:#7C9CF5;
   --call:#5FBF88;
   --later:#D2A24C;
   --no:#E07563;
@@ -180,6 +181,7 @@ button{font-family:inherit;color:inherit}
   background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer;transition:.18s var(--ease)}
 .st:hover{color:var(--ink);border-color:rgba(255,255,255,.3)}
 .st[aria-pressed="true"]{background:rgba(255,255,255,.16);color:#fff;border-color:rgba(255,255,255,.3)}
+.st[data-s="sent"][aria-pressed="true"]{background:var(--sent);border-color:var(--sent);color:#07120B}
 .st[data-s="chat"][aria-pressed="true"]{background:var(--chat);border-color:var(--chat);color:#fff}
 .st[data-s="call"][aria-pressed="true"]{background:var(--call);border-color:var(--call);color:#07120B}
 .st[data-s="later"][aria-pressed="true"]{background:var(--later);border-color:var(--later);color:#14100A}
@@ -192,9 +194,10 @@ button{font-family:inherit;color:inherit}
   border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:var(--ink2);
   font:inherit;font-size:14px;line-height:1.66}
 .msg textarea:focus{outline:none;border-color:rgba(182,243,90,.4)}
-.msgrow{display:flex;align-items:center;gap:12px;margin-top:10px}
+.msgrow{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}
 .copied{font-size:11.5px;color:var(--lime);opacity:0;transition:.2s}
 .copied.on{opacity:1}
+.msghint{font-size:11.5px;color:var(--dim)}
 .note{margin-top:22px;font-size:12px;line-height:1.7;color:var(--dim)}
 
 @media (max-width:1200px){
@@ -303,14 +306,17 @@ var DEMOS = {
   'мебель':'https://wyhahx.github.io/furniture-demo/',
   'торты':'https://wyhahx.github.io/cake-atelier/',
   'детские центры':'https://wyhahx.github.io/detsky-centr/',
-  'потолки':'https://wyhahx.github.io/potolki/'
+  'потолки':'https://wyhahx.github.io/potolki/',
+  'ремонт квартир':'https://wyhahx.github.io/remont/',
+  'клининг':'https://wyhahx.github.io/cleaning-2/',
+  'автосервис':'https://wyhahx.github.io/auto-demo/'
 };
 
 var GIS = {'Красноярск':'krasnoyarsk','Абакан':'abakan','Канск':'kansk','Ачинск':'achinsk'};
 var STATUS_KEY = 'vlp_v2_status';
 var VERIFY_KEY = 'vlp_v2_verified';
-var ORDER = ['new','chat','call','later','no','paid'];
-var LABELS = {new:'новый', chat:'переписываемся', call:'дозвонился', later:'перезвонить', no:'отказ', paid:'оплатил'};
+var ORDER = ['new','sent','chat','call','later','no','paid'];
+var LABELS = {new:'новый', sent:'написал', chat:'переписываемся', call:'дозвонился', later:'перезвонить', no:'отказ', paid:'оплатил'};
 
 function load(key, fb){
   try { var v = JSON.parse(localStorage.getItem(key) || 'null'); return v || fb; }
@@ -330,6 +336,13 @@ function esc(s){
   });
 }
 function digits(s){ return String(s || '').replace(/\D/g, ''); }
+function waNum(s){
+  var d = digits(s);
+  if (d.length === 11 && d.charAt(0) === '8') d = '7' + d.slice(1);
+  if (d.length === 10) d = '7' + d;
+  return d;
+}
+function vkHref(v){ return v ? (v.indexOf('http') === 0 ? v : 'https://' + v) : ''; }
 var SEED_STATUS = {};
 SEED.forEach(function(l){ if (l.status && l.status !== 'new') SEED_STATUS[l.id] = l.status; });
 function statusOf(id){ return STATUS[id] || SEED_STATUS[id] || 'new'; }
@@ -432,6 +445,7 @@ function chips(l){
 
 function render(){
   var data = filtered();
+  state.order = data.map(function(x){ return x.id; });
   document.getElementById('shown').textContent = data.length;
   ROWS.innerHTML = '';
 
@@ -495,6 +509,8 @@ function select(id){
   var phone = l.phone || '';
   var vk = l.vk || '';
   var siteUrl = l.siteUrl || '';
+  var wa = waNum(phone);
+  var waOk = wa.length === 11 && wa.charAt(1) === '9';
 
   DETAIL.innerHTML =
     '<button class="detail-close" type="button">← Назад</button>' +
@@ -515,6 +531,9 @@ function select(id){
       '<button class="btn" id="check" type="button">Проверить сайт</button>' +
       (phone ? '<a class="btn" href="tel:' + esc(digits(phone)) + '">Позвонить</a>' : '<button class="btn" disabled>Нет номера</button>') +
       '<button class="btn btn--ink" id="compose" type="button">Сообщение</button>' +
+      (waOk ? '<button class="btn" id="waSend" type="button">WhatsApp</button>' : '') +
+      (vk ? '<button class="btn" id="vkSend" type="button">ВК</button>' : '') +
+      '<button class="btn" id="nextLead" type="button">Следующий →</button>' +
     '</div>' +
 
     '<div class="statushead">Статус</div>' +
@@ -527,7 +546,7 @@ function select(id){
     '<div class="msg" id="msgbox">' +
       '<label for="mtxt">Текст сообщения</label>' +
       '<textarea id="mtxt" spellcheck="false"></textarea>' +
-      '<div class="msgrow"><button class="btn" id="copy" type="button">Скопировать</button><span class="copied" id="copied">скопировано</span></div>' +
+      '<div class="msgrow"><button class="btn" id="copy" type="button">Скопировать</button><span class="copied" id="copied">скопировано</span><span class="msghint">WhatsApp и ВК откроют чат с готовым текстом</span></div>' +
     '</div>' +
 
     '<p class="note">Проверка открывает поиск Яндекса по названию. Домен смотрите глазами: парковка и заглушка — «сайта нет».</p>';
@@ -555,6 +574,37 @@ function select(id){
     } else { try{ document.execCommand('copy'); done(); }catch(e){} }
   };
 
+  function currentText(){
+    var ta = document.getElementById('mtxt');
+    return (ta && ta.value) ? ta.value : messageFor(l);
+  }
+  function markSent(){
+    if (statusOf(id) === 'new') {
+      STATUS[id] = 'sent';
+      try{ localStorage.setItem(STATUS_KEY, JSON.stringify(STATUS)); }catch(e){}
+    }
+    counters(); render(); select(id);
+  }
+  var waBtn = document.getElementById('waSend');
+  if (waBtn) waBtn.onclick = function(){
+    window.open('https://wa.me/' + wa + '?text=' + encodeURIComponent(currentText()), '_blank', 'noopener');
+    markSent();
+  };
+  var vkBtn = document.getElementById('vkSend');
+  if (vkBtn) vkBtn.onclick = function(){
+    var txt = currentText();
+    try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt); } catch(e){}
+    window.open(vkHref(vk), '_blank', 'noopener');
+    markSent();
+  };
+  document.getElementById('nextLead').onclick = function(){
+    var ord = state.order || [];
+    if (!ord.length) return;
+    var idx = ord.indexOf(id);
+    var nxt = idx >= 0 ? ord[(idx + 1) % ord.length] : ord[0];
+    if (nxt && nxt !== id) select(nxt);
+  };
+
   [].slice.call(document.getElementById('statuses').children).forEach(function(b){
     b.onclick = function(){
       var s = b.dataset.s;
@@ -571,11 +621,11 @@ function select(id){
 
 function messageFor(l){
   var demo = DEMOS[l.niche] || '';
-  var hello = 'Здравствуйте! Я из LUVA, Красноярск.';
+  var hello = 'Здравствуйте! Меня зовут Тимофей, студия LUVA из Красноярска.';
   if (l.site !== 'yes'){
     return hello + '\n\nСмотрел ' + l.niche + ' в ' + l.city + ' — у вас хорошие отзывы, а сайта нет. Собрал пример, как это может выглядеть:\n' +
       (demo ? demo : '(пример под вашу нишу пришлю следующим сообщением)') +
-      '\n\nДелаю за два дня, 5 000 ₽, предоплату не беру. Если не актуально — просто ответьте «нет», больше писать не буду.';
+      '\n\nГотовый сайт под вашу нишу — 9 900 ₽, 2–3 дня. Оплата: 50% на старте, 50% после показа. Если не актуально — просто ответьте «нет», больше писать не буду.';
   }
   return hello + '\n\nДелаю страницы под вашу нишу. Собрал пример, чтобы было с чем сравнить:\n' +
     (demo ? demo : '(пример под вашу нишу пришлю, если интересно)') +
